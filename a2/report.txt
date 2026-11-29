@@ -1,0 +1,53 @@
+Mridul Chhipa 2024CS10411
+Harsh Verma 2024CS10499
+
+Part A: Treasure Hunt
+
+MDP formulation
+- State: (ship cell, pirate 1 cell, pirate 2 cell, treasure mask). The mask is the set of treasures not yet collected, encoded as a bitmask.
+- Actions: UP, DOWN, LEFT, RIGHT. UP moves from (i, j) to (i+1, j). A move off the grid, or into a cell that mover cannot occupy, leaves it where it is.
+- Transitions are known. The chosen action succeeds with probability p_s, and each of the other three with probability (1 - p_s)/3. 
+- Each pirate independently picks a direction with its own probabilities, and a joint outcome has probability equal to the product of the three.
+- Rewards: R_s every step, plus R_t when the ship enters a cell with an uncollected treasure (which is then removed from the mask), plus R_f on entering the fort, plus R_p when its new cell matches a pirate's new cell.
+- Reaching the fort or colliding with a pirate ends the episode, so these transitions get no future value.
+- The goal is the action that maximises the expected discounted return. After learning, the agent acts from the stored greedy policy.
+
+Algorithm and Approach
+- Synchronous value iteration. V is a 4-D array indexed [treasure_mask, ship_cell, P1_cell, P2_cell]. Each Bellman sweep is NumPy array arithmetic over the previous V, with no per-state Python loop.
+- The transition model is built once. nxt gives the cell the ship lands in for each cell and direction, staying put on land or the boundary. 
+- pir1_mat and pir2_mat are row-stochastic; entry (i, j) is P(pirate moves i -> j), with a blocked move folded into staying put.
+- keep = gamma * alive and base = R_s plus the terminal bonus (R_p if caught, R_f at the fort), over (ship cell, P1, P2). 
+- keep is 0 at a terminal arrival, so no value continues past the fort or a collision. A treasure cell adds R_t and clears that bit from the mask.
+- One sweep forms U = V * keep + base with that treasure patch, takes the pirate expectation pir1_mat @ U @ pir2_mat^T, indexes the result by nxt for each ship direction, and mixes the four outcomes with p_s on the chosen action and (1 - p_s)/3 on each of the others, collapsed to the best action.
+- Sweeping continues until the budget max(0.9 T, T - 5) is nearly used. A sweep starts only when the previous sweep's duration shows it can finish, and a partial sweep is discarded. 
+- Value iteration is a gamma-contraction, so extra sweeps move toward the same V* and using the full budget does not change the limit.
+- extract_policy does one lookahead on V and stores the greedy action for every state. get_action only reads that table.
+
+Assumptions
+- The two pirate regions are disjoint, as stated in the problem, and we also assume they do not share an edge. A pirate then moves only onto neighbouring cells marked '1', '2', or '!', and cannot enter the other region. If the regions did share an edge, those moves would instead come from a flood fill of each pirate's own region.
+- No treasure, fort, or ship start lies inside a pirate region, so every region cell appears as '!' or as that pirate's start symbol.
+- The ship is blocked only by land ('L') and the grid boundary. Cells marked '!', '1', or '2' are sea and the ship can enter them. Entering a cell a pirate occupies at that moment is a collision.
+
+Part B: Highway
+
+MDP formulation
+- State: (speed, lane, d1, d2, d3, d4). Speed and lane are each in {1, 2, 3, 4}. 
+- For each lane, di is the distance to the nearest car ahead, discretized into {0, 1, 2, 3, 4}.
+- Actions: increase speed, decrease speed, increase lane, decrease lane, and no-op. Speed stays inside {1, 2, 3, 4} and lane stays inside {1, 2, 3, 4}.
+- Transitions and rewards are not given to the agent. They are observed by using the simulator. 
+- A collision ends the episode. The return uses the discount factor supplied at startup.
+- The goal is the action that maximises the expected discounted return. After training, the agent always acts greedily.
+
+Algorithm and Approach
+- Tabular one-step Q-learning. Q is a table over the state variables and the five actions, initialised to 0. 
+- The update is Q(s, a) <- (1 - alpha) Q(s, a) + alpha (r + gamma max_a' Q(s', a')); on a terminal step the target is r only.
+- Behaviour is epsilon-greedy. Epsilon starts at 1 and falls linearly with the fraction of the training budget used, down to a floor of 0.05. 
+- For short horizons (gamma <= 0.8) the decay is compressed into the first half of the budget; otherwise it spans the whole budget. 
+- The greedy action is the one with the largest Q value ,with ties kept at the lowest action index.
+- The learning rate also decays linearly, from 0.4 at the start to a floor of 0.05 over the full budget. 
+- The high early rate is for quick learning, while the small values are used at later time as we would have learnt by then (less weight to samples).
+- Each training episode is a new highway, reset with its own incrementing seed. Reusing one environment and calling reset leaves the next episode's traffic far ahead of the car, so most of that episode is an empty road.
+- A new environment places traffic near the start, which is better in terms of learning. It was mentioned in the piazza that we can use this for training.
+- Passing an explicit seed also varies the layout across episodes, and exploration draws come from a separate generator so they stay independent of this per-episode seeding.
+- Training stops between episodes once the elapsed time reaches max(0.95 T, T - 2), so the last episode can finish before the time limit. The Q-table is the policy (taking the argmax).
+- At evaluation, get_action returns the greedy action. A state that is still all zeros has never been updated, and the agent slows down there.

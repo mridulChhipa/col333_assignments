@@ -1,0 +1,76 @@
+Mridul Chhipa (2024CS10411) Harsh Verma (2024CS10499)
+
+COL333 Assignment 1 — Report
+
+================================================================================
+Part A — Finding any valid roster (feasibility)
+================================================================================
+
+CSP approach.
+Part A is a CSP: assign each (nurse, day) a shift in {M, A, E, B, R} so hard constraints H1–H9 hold. We do not branch on single cells; instead we fill one day at a time and backtrack over whole day-columns, so the tree stays D deep while exact daily m/a/e demand is enforced by construction.
+
+Domain per cell (bitmasks)
+- A nurse's allowed shifts for a day fit in one integer bit mask.
+- Leave forces R (H9); five consecutive work days force R (H5).
+- Remaining K gates M/A/E/B, with B costing 2 (H8).
+- Previous day's shift restricts today's : H2/H3 forbid M after M/B/E, H6 restricts what may follow a B.
+- B is only for surgical nurses on S days (H1 / Piazza).
+
+Building a day
+- For a target number of B shifts (0 on G days; at least 1 on S days for H7) we greedily assemble a full crew meeting exact m/a/e demand (H4).
+- Role order — MRV : the role with the least slack (pool size minus need) is filled first.
+- Tie-break — degree : among equally tight roles, the one whose nurses the other unfilled roles contest most goes first.
+- Nurse rank inside a role — LCV : fewer alternative roles first, then an optional hold-back penalty for surgical nurses when B work still remains, then K-fit and current streak, with random jitter last on randomised attempts.
+
+Search : Chronological backtracking
+- Try up to a few candidate crews per day (varying number of B shifts and greedy tie-breaks), commit one, and recurse to day j+1.
+- Forward-check day j+1 with two admissible bounds :
+    - enoughCapacity : remaining m+a+e demand vs remaining K, free days, H5 caps, plus extra units from future S days.
+    - enoughBCapacity : remaining S days vs pairs of leftover K among surgical nurses.
+- If either bound fails the crew is rejected without deeper search. On failure the day is undone and the next crew tried.
+- A per-attempt backtrack budget triggers a Restart rather than thrashing one bad path.
+
+Restarts
+- Attempts 0–3 are deterministic and cover the four combinations of two strategy switches : fit (spread vs pack K usage) and reserve (whether to hold surgical nurses back for future B work).
+- Later attempts randomise tie-breaks, raise the crew cap per day, and exponentially grow the backtrack budget.
+
+Stopping
+- On the first complete valid roster we dump the JSON assignment.
+- Upfront capacity bounds prune outright-infeasible instances before any search.
+- Wall clock starts at process load; a small slice of T is reserved for JSON I/O.
+- On timeout or a proven-infeasible instance we output the empty roster {}.
+
+================================================================================
+Part B — Minimising soft cost (balance of M / A / E)
+================================================================================
+
+Two-phase approach. 
+Phase 1 reuses the Part A day-by-day solver to obtain any valid roster under the shared deadline. 
+Phase 2 improves that roster for the soft objectives.
+
+Objective. Soft cost encourages each nurse to have similar counts of morning, afternoon, and evening work. A surgical shift B contributes one M and one A. We use the cost :
+  cost(cm,ca,ce) = 3(cm^2+ca^2+ce^2) - (cm+ca+ce)^2 which equals (cm-ca)^2 + (ca-ce)^2 + (cm-ce)^2. 
+
+Neighbourhood 
+- The only move is swapping two nurses' shifts on the same day.
+- Roster is updated only when the resulting swap decreases the cost (or same if there is a plateau)
+
+Search : Stochastic hill climbing
+- we take the nurse with very imbalanced cost based on a tournament.
+- pick one of their free days on random and scan the other nurses on the same day.
+- take the legal swap with the best negative change in the cost.
+- we also accept a zero change plateau for flat regions (with probability of 0.25)
+
+Escaping local minima 
+- If after trying a number of swaps we are not making progress, then we restore to the best roster we have seen.
+- We apply a few random legal same day swaps and continue the process of hill climbing
+- This acts as a perturbation or iterated local search kicks. 
+
+Stopping 
+- A trivial lower bound is cost = 0
+- we can compute a lower bound on the cost using the fixed global M/A/E counts on each day.
+- If our roster achieves this lower bound, then it is the optimal schedule. No need of checking more.
+- If no progress has been made after lot of kicks, then we stop and return the roster. This maybe suboptimal but with a low probability but a lesser run time.
+- In case the allotted time has been reached , we return the best roster we have got till now.
+- Part A roster is kept as a fallback if optimization process fails.
+

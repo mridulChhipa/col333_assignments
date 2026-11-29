@@ -1,0 +1,44 @@
+Mridul Chhipa (2024CS10411) Harsh Verma(2024CS10499)
+
+COL333 Assignment 3 Report — Agent1 (5-a-side Football AI)
+
+1. Problem Formulation and Team Coordination
+- State: exact positions, velocities and body directions of all players and the ball (full-state vision).
+- No communication: every cycle each of our four players builds the same deterministic picture, so all reach the same team decisions.
+- Shared picture: ball path for 40 cycles, each player's time to reach it, who has the ball, any pass in flight and its receiver, the offside line, and which team owns the ball.
+- Actions: on the ball we shoot, pass, self-pass, dribble, hold or clear; off the ball we tackle, intercept or move to a position. The keeper and set pieces are automatic.
+- Value of possession: a smooth function of position giving the chance of the next goal for us (attack value) or for them (danger value).
+- All tuning constants were obtained after a lot of match analysis.
+
+2. Physics Model
+- Time to reach a point: turns to face it, then dashes read from precomputed tables, so the check is a fast lookup.
+- Also modelled: backing up for very close points behind, a larger catch range for keepers in their box, and teammates reacting one cycle late to a kick.
+
+3. Opponent Model (MIN)
+- Players near the ball chase it, one player blocks our carrier's path, the rest take formation positions that depend on the ball, and their keeper steps out towards it.
+- Formation positions are a simple fitted function of the ball position (about 1 m error), cached for speed.
+- For each of our actions, opponents are moved towards these targets until we control the ball.
+
+4. On-Ball Search (Expectiminimax)
+- MAX, our options:
+  * Shots at 11 targets across the goal from within 29 m; a likely enough shot is taken at once.
+  * Passes to teammates, into space around them, through balls, switches to the weak side and cutbacks.
+  * Short dribbles; no backward dribbles upfield unless pressed.
+  * Self-passes: knock the ball 6–13 m into space and sprint onto it, if stamina allows.
+  * Holding (mildly penalised) and wide clearances when deep or under pressure.
+  * Unsafe options are dropped, such as backward passes in our danger zone or passes across our goal.
+- CHANCE: each ball path is raced against every player; how much later each opponent arrives gives the chance the ball gets through.
+- MIN: opponents move by the opponent model; a reception is worth less when opponents are close.
+- Deeper plies: while time allows, the ten best candidates are expanded to find the receiver's best next move, including a shot after a pass near goal. Deeper values are slightly discounted.
+- Consistency: switching targets between cycles is penalised, and multi-touch kicks are finished unless an opponent is about to win the ball.
+- Time: each decision gets a share of the remaining match budget; the search always returns its best action so far, with a clearance as fallback.
+
+5. Off-Ball Play and Role Assignment
+- Predicting the carrier: off-ball players run a quick one-ply copy of the carrier's search, so the receiver moves before the pass.
+- Tackling: only with a high chance of winning, never from behind outside our box, at most once every ten cycles; about twenty directions are simulated to pick the best.
+- Intercepting: by the intended receiver, our fastest player or anyone very close, unless it would leave him offside.
+- Roles: each job goes to one player so the total distance run is smallest, giving the same result in every process.
+  * Attack: receiver, striker on the weak side, winger in the most open spot, and a guard goal-side of their forward.
+  * Defence: one presser goal-side of their carrier, markers on the three biggest threats, sweepers for the rest.
+- Stamina: sprint only when urgent; below half stamina, recover until back above two thirds.
+- Weak side: switches only once the ball is clearly on the other side.
